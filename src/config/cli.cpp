@@ -1,10 +1,12 @@
 #include "config/cli.hpp"
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 namespace rfxh::config {
 
+// 1. Taruh print_help() di paling atas agar dikenali oleh CLI_RULES di bawahnya
 static void print_help() {
     std::printf(
         "Usage: rfxh [options]\n\n"
@@ -31,46 +33,53 @@ static void print_help() {
         "  q / ESC                     quit\n");
 }
 
+// 2. Definisi tipe function pointer & struct aturan CLI
+using ActionFn = void (*)(CliOptions&, const char*);
+
+struct CliRule {
+    const char* long_opt;
+    const char* short_opt;
+    bool has_value;
+    ActionFn action;
+};
+
+static constexpr std::array<CliRule, 14> CLI_RULES = {{
+    {"--help",          "-h", false, [](CliOptions&, const char*) { print_help(); std::exit(0); }},
+    {"--logo",          "-l", true,  [](CliOptions& o, const char* v) { o.logo_name = v; }},
+    {"--rotate-x",   nullptr, false, [](CliOptions& o, const char*) { o.rotate_x = true; o.rotate_y = false; }},
+    {"--rotate-y",   nullptr, false, [](CliOptions& o, const char*) { o.rotate_x = false; o.rotate_y = true; }},
+    {"--speed",         "-s", true,  [](CliOptions& o, const char* v) { o.speed = std::atof(v); }},
+    {"--height",     nullptr, true,  [](CliOptions& o, const char* v) { o.config_height = std::atoi(v); }},
+    {"--no-info",    nullptr, false, [](CliOptions& o, const char*) { o.show_info = false; }},
+    {"--no-color",   nullptr, false, [](CliOptions& o, const char*) { o.use_color = false; }},
+    {"--frames",     nullptr, true,  [](CliOptions& o, const char* v) { o.max_frames = std::atoi(v); }},
+    {"--infinite",   nullptr, false, [](CliOptions& o, const char*) { o.infinite = true; o.max_frames = 0; }},
+    {"--fps",        nullptr, false, [](CliOptions& o, const char*) { o.show_fps = true; }},
+    {"--unlimited",  nullptr, false, [](CliOptions& o, const char*) { o.unlimited = true; }},
+    {"--shading-chars", nullptr, true, [](CliOptions& o, const char* v) { o.shading_chars = v; }},
+    {"--size",       nullptr, true,  [](CliOptions& o, const char* v) {
+        o.size_scale = std::atof(v);
+        if (o.size_scale < 0.5f) o.size_scale = 0.5f;
+        if (o.size_scale > 5.0f) o.size_scale = 5.0f;
+    }},
+}};
+
+// 3. Fungsi utama menjadi sangat ringkas dan flat
 CliOptions parse_cli(int argc, char** argv) {
     CliOptions opts;
 
     for (int i = 1; i < argc; i++) {
-        if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
-            print_help();
-            std::exit(0);
-        } else if ((std::strcmp(argv[i], "--logo") == 0 || std::strcmp(argv[i], "-l") == 0)
-                   && i + 1 < argc) {
-            opts.logo_name = argv[++i];
-        } else if (std::strcmp(argv[i], "--rotate-x") == 0) {
-            opts.rotate_x = true;
-            opts.rotate_y = false;
-        } else if (std::strcmp(argv[i], "--rotate-y") == 0) {
-            opts.rotate_x = false;
-            opts.rotate_y = true;
-        } else if ((std::strcmp(argv[i], "--speed") == 0 || std::strcmp(argv[i], "-s") == 0)
-                   && i + 1 < argc) {
-            opts.speed = std::atof(argv[++i]);
-        } else if (std::strcmp(argv[i], "--size") == 0 && i + 1 < argc) {
-            opts.size_scale = std::atof(argv[++i]);
-            if (opts.size_scale < 0.5f) opts.size_scale = 0.5f;
-            if (opts.size_scale > 5.0f) opts.size_scale = 5.0f;
-        } else if (std::strcmp(argv[i], "--height") == 0 && i + 1 < argc) {
-            opts.config_height = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--no-info") == 0) {
-            opts.show_info = false;
-        } else if (std::strcmp(argv[i], "--no-color") == 0) {
-            opts.use_color = false;
-        } else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
-            opts.max_frames = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--infinite") == 0) {
-            opts.infinite = true;
-            opts.max_frames = 0;
-        } else if (std::strcmp(argv[i], "--fps") == 0) {
-            opts.show_fps = true;
-        } else if (std::strcmp(argv[i], "--unlimited") == 0) {
-            opts.unlimited = true;
-        } else if (std::strcmp(argv[i], "--shading-chars") == 0 && i + 1 < argc) {
-            opts.shading_chars = argv[++i];
+        for (const auto& rule : CLI_RULES) {
+            bool match = (std::strcmp(argv[i], rule.long_opt) == 0) ||
+                         (rule.short_opt && std::strcmp(argv[i], rule.short_opt) == 0);
+            if (!match) continue;
+
+            if (rule.has_value) {
+                if (i + 1 < argc) rule.action(opts, argv[++i]);
+            } else {
+                rule.action(opts, nullptr);
+            }
+            break;
         }
     }
 
